@@ -1,0 +1,10 @@
+# Downloaded RSS feeds: large and re-downloadable
+data/*/feed.xml
+
+# Secrets
+.env
+
+# Python
+__pycache__/
+*.pyc
+.venv/
