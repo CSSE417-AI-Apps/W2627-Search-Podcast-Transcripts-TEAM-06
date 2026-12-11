@@ -1,6 +1,15 @@
 # Downloaded RSS feeds: large and re-downloadable
 data/*/feed.xml
 
+# Step 2 downloads: inputs to step 3, re-downloadable. Only the finished
+# transcripts (data/*/transcripts/) are committed.
+data/*/audio/
+data/*/raw_transcripts/
+*.part
+
+# Logs from long runs (see phase_0_command_line_search/README.md)
+*.log
+
 # Secrets
 .env
 

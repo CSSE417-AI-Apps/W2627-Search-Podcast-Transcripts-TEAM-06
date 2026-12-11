@@ -13,5 +13,10 @@
     "folder_name": "rotten-mango",
     "title": "Rotten Mango",
     "feed_url": "https://feeds.simplecast.com/6Qp23t6h"
+  },
+  {
+    "folder_name": "tech-wont-save-us",
+    "title": "Tech Won't Save Us",
+    "feed_url":"https://rss.buzzsprout.com/1004689.rss"
   }
 ]
