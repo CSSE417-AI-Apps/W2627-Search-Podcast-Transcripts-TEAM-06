@@ -9,9 +9,13 @@ For each podcast in data/podcasts.json:
      trailers are dropped, and each episode gets an "id" like "overunderrated-1a2b3c4d".
      Episodes already in episodes.json keep their id, even if their title changes.
 
+If one podcast fails (e.g. its feed can't be downloaded), the error is printed and the
+others are still processed. The script exits with code 1 if any podcast failed.
+
 Usage:
-  python s1_discover.py            # use the saved feeds
-  python s1_discover.py --refresh  # download the feeds again to pick up new episodes
+  python s1_discover.py                          # use the saved feeds
+  python s1_discover.py --refresh                # download the feeds again to pick up new episodes
+  python s1_discover.py --podcast distractible   # only one podcast (its folder_name)
 """
 
 import argparse
@@ -19,7 +23,9 @@ import hashlib
 import html
 import json
 import re
+import sys
 import unicodedata
+from collections import Counter
 import urllib.request
 import xml.etree.ElementTree as ET
 from email.utils import parsedate_to_datetime
@@ -183,8 +189,8 @@ def parse_feed(feed_path, podcast, existing_ids):
             episode["id"] = existing_ids[episode["guid"]]  # only brand-new episodes get a new id
 
     # Later steps name files by id, so two episodes with the same id would overwrite each other.
-    ids = [episode["id"] for episode in episodes]
-    duplicates = {episode_id for episode_id in ids if ids.count(episode_id) > 1}
+    id_counts = Counter(episode["id"] for episode in episodes)  # one pass: {id: how many times}
+    duplicates = {episode_id for episode_id, count in id_counts.items() if count > 1}
     if duplicates:
         raise ValueError(f"duplicate episode ids in {feed_path}: {sorted(duplicates)}")
 
@@ -206,27 +212,56 @@ def write_json(path, data):
     path.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
 
 
+def discover_podcast(podcast, refresh):
+    """Run both parts of the step (download the feed, write show.json and episodes.json) for one podcast."""
+    podcast_dir = DATA_DIR / podcast["folder_name"]
+    feed_path = podcast_dir / "feed.xml"
+    episodes_path = podcast_dir / "episodes.json"
+    download_feed(podcast["feed_url"], feed_path, refresh=refresh)
+
+    show, episodes = parse_feed(feed_path, podcast, load_existing_ids(episodes_path))
+    write_json(podcast_dir / "show.json", show)
+    write_json(episodes_path, episodes)
+    print(f"  wrote show.json and {len(episodes)} episodes to episodes.json in {podcast_dir}")
+
+
 def main():
+    # Read the podcast list first so --podcast can only be one of its folder names.
+    podcasts = json.loads(PODCASTS_FILE.read_text(encoding="utf-8"))
+    folder_names = [podcast["folder_name"] for podcast in podcasts]
+
     parser = argparse.ArgumentParser(description="Download podcast RSS feeds and write show.json and episodes.json.")
     parser.add_argument(
         "--refresh",
         action="store_true",
         help="download every feed again, even if feed.xml already exists (to pick up new episodes)",
     )
+    parser.add_argument(
+        "--podcast",
+        choices=folder_names,  # argparse rejects any other name and lists the valid ones
+        help="only process this podcast (its folder_name in data/podcasts.json); default: all of them",
+    )
     args = parser.parse_args()
 
-    podcasts = json.loads(PODCASTS_FILE.read_text(encoding="utf-8"))
+    if args.podcast:
+        podcasts = [podcast for podcast in podcasts if podcast["folder_name"] == args.podcast]
+
+    failed = []
     for podcast in podcasts:
         print(podcast["title"])
-        podcast_dir = DATA_DIR / podcast["folder_name"]
-        feed_path = podcast_dir / "feed.xml"
-        episodes_path = podcast_dir / "episodes.json"
-        download_feed(podcast["feed_url"], feed_path, refresh=args.refresh)
+        try:
+            discover_podcast(podcast, args.refresh)
+        # OSError covers network failures (urllib's URLError and timeouts are subclasses of it),
+        # ParseError a feed that isn't valid XML, ValueError the duplicate-id check in parse_feed.
+        # If the download or parse fails, nothing is written, so the old feed.xml, show.json
+        # and episodes.json stay as they were.
+        except (OSError, ET.ParseError, ValueError) as error:
+            print(f"  FAILED: {error}")
+            failed.append(podcast["title"])
 
-        show, episodes = parse_feed(feed_path, podcast, load_existing_ids(episodes_path))
-        write_json(podcast_dir / "show.json", show)
-        write_json(episodes_path, episodes)
-        print(f"  wrote show.json and {len(episodes)} episodes to episodes.json in {podcast_dir}")
+    if failed:
+        print(f"\n{len(failed)} of {len(podcasts)} podcasts failed: {', '.join(failed)}")
+        sys.exit(1)
 
 
 if __name__ == "__main__":
